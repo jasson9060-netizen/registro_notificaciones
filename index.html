@@ -106,6 +106,7 @@
             transition: 0.2s;
         }
         button:hover { background: #16a34a; color: #fff; }
+        button:disabled { opacity: 0.6; cursor: not-allowed; }
 
         .success-box {
             text-align: center;
@@ -137,19 +138,17 @@
 
     <!-- Formulario Principal -->
     <div id="mainFormContainer">
-        <!-- 1. Seleccionar Turno -->
+        <!-- 1. Seleccionar Grado -->
         <div class="form-group">
-            <label>1. Selecciona el Turno:</label>
-            <select id="turnSelect" onchange="onTurnChange()" disabled>
-                <option value="">-- Selecciona el Turno --</option>
-                <option value="TM">Turno Matutino</option>
-                <option value="TV">Turno Vespertino</option>
+            <label>1. Selecciona el Grado:</label>
+            <select id="gradeSelect" onchange="onGradeChange()" disabled>
+                <option value="">-- Selecciona el Grado --</option>
             </select>
         </div>
 
-        <!-- 2. Seleccionar Grado y Grupo -->
+        <!-- 2. Seleccionar Grupo (Sección) -->
         <div class="form-group" id="groupDiv" style="display: none;">
-            <label>2. Selecciona el Grado y Grupo:</label>
+            <label>2. Selecciona el Grupo:</label>
             <select id="groupSelect" onchange="onGroupChange()">
                 <option value="">-- Selecciona el Grupo --</option>
             </select>
@@ -166,7 +165,7 @@
         <!-- 4. Ficha de Datos del Alumno -->
         <div class="card-info" id="studentCard">
             <p><strong>Alumno:</strong> <span id="infoNombre">-</span></p>
-            <p><strong>Grupo y Turno:</strong> <span id="infoGrado">-</span></p>
+            <p><strong>Grado y Grupo:</strong> <span id="infoGrado">-</span></p>
         </div>
 
         <!-- 5. Registro de Teléfono -->
@@ -178,7 +177,7 @@
                 <p>⚠️ <strong>IMPORTANTE:</strong> Asegúrate de que los 10 dígitos sean correctos. A este número le llegarán las alertas de entrada y salida de tu hijo(a).</p>
             </div>
 
-            <button onclick="savePhone()">💾 GUARDAR NÚMERO DE WHATSAPP</button>
+            <button id="saveBtn" onclick="savePhone()">💾 GUARDAR NÚMERO DE WHATSAPP</button>
         </div>
     </div>
 
@@ -193,9 +192,11 @@
 </div>
 
 <script>
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxjvFHcmnRRmZSTia-7Q3pY3vdjyogQzFiP5C2Mjd3_TivX6BOKF50hZcoDVtUnF_ND8A/exec";
+    // Cambia esta línea por la URL /exec de tu Google Apps Script
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyLsVeHxjvqdzcGrVOgINRTy0q9fm4yo6Wq85xnHbNC-UiUPuFp5_ONWf6dsVlZItP3/exec";
 
     let allStudents = [];
+    let filteredStudents = [];
     let selectedStudent = null;
     let dataLoaded = false;
 
@@ -204,20 +205,26 @@
         statusMsg.innerText = "⏳ Carga de datos en proceso, por favor espere un momento...";
         statusMsg.style.color = "#38bdf8";
 
-        fetch(SCRIPT_URL + "?action=getStudents")
+        fetch(SCRIPT_URL + "?accion=listar_alumnos")
             .then(res => res.json())
             .then(data => {
-                allStudents = data;
+                allStudents = Array.isArray(data) ? data : [];
                 dataLoaded = true;
-                
-                // Habilitar selección de turno
-                document.getElementById('turnSelect').disabled = false;
-                statusMsg.innerText = "";
 
-                // Si el usuario ya había seleccionado un turno mientras cargaba, procesarlo
-                if (document.getElementById('turnSelect').value) {
-                    onTurnChange();
-                }
+                const grades = [...new Set(allStudents.map(s => s.grado).filter(Boolean))]
+                    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+                const gradeSelect = document.getElementById('gradeSelect');
+                gradeSelect.innerHTML = '<option value="">-- Selecciona el Grado --</option>';
+                grades.forEach(g => {
+                    const opt = document.createElement('option');
+                    opt.value = g;
+                    opt.innerText = g + "° Grado";
+                    gradeSelect.appendChild(opt);
+                });
+
+                gradeSelect.disabled = false;
+                statusMsg.innerText = "";
             })
             .catch(err => {
                 statusMsg.innerText = "❌ Error de conexión al cargar la lista de alumnos. Intente recargar la página.";
@@ -225,10 +232,10 @@
             });
     };
 
-    function onTurnChange() {
+    function onGradeChange() {
         if (!dataLoaded) return;
 
-        const turn = document.getElementById('turnSelect').value;
+        const grade = document.getElementById('gradeSelect').value;
         const groupDiv = document.getElementById('groupDiv');
         const groupSelect = document.getElementById('groupSelect');
 
@@ -236,21 +243,25 @@
         document.getElementById('studentCard').style.display = "none";
         document.getElementById('phoneGroup').style.display = "none";
         document.getElementById('statusMsg').innerText = "";
+        selectedStudent = null;
 
-        if (!turn) {
+        if (!grade) {
             groupDiv.style.display = "none";
             return;
         }
 
-        const matchedSheets = [...new Set(allStudents.map(s => s.sheetName))]
-            .filter(name => name.toUpperCase().endsWith(turn));
+        const groups = [...new Set(
+            allStudents
+                .filter(s => s.grado === grade)
+                .map(s => s.seccion)
+                .filter(Boolean)
+        )].sort();
 
         groupSelect.innerHTML = '<option value="">-- Selecciona el Grupo --</option>';
-        matchedSheets.forEach(sheet => {
+        groups.forEach(sec => {
             const opt = document.createElement('option');
-            opt.value = sheet;
-            let groupName = sheet.replace(/TM|TV/gi, "").trim();
-            opt.innerText = "Grupo " + groupName; 
+            opt.value = sec;
+            opt.innerText = "Grupo " + sec;
             groupSelect.appendChild(opt);
         });
 
@@ -258,26 +269,30 @@
     }
 
     function onGroupChange() {
-        const selectedSheet = document.getElementById('groupSelect').value;
+        const grade = document.getElementById('gradeSelect').value;
+        const group = document.getElementById('groupSelect').value;
         const studentDiv = document.getElementById('studentDiv');
         const studentSelect = document.getElementById('studentSelect');
         
         document.getElementById('studentCard').style.display = "none";
         document.getElementById('phoneGroup').style.display = "none";
         document.getElementById('statusMsg').innerText = "";
+        selectedStudent = null;
 
-        if (!selectedSheet) {
+        if (!group) {
             studentDiv.style.display = "none";
             return;
         }
 
-        const filtered = allStudents.filter(s => s.sheetName === selectedSheet);
+        filteredStudents = allStudents
+            .filter(s => s.grado === grade && s.seccion === group)
+            .sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto));
 
         studentSelect.innerHTML = '<option value="">-- Selecciona el Nombre del Alumno --</option>';
-        filtered.forEach((s, index) => {
+        filteredStudents.forEach((s, index) => {
             const opt = document.createElement('option');
             opt.value = index;
-            opt.innerText = s.nombre;
+            opt.innerText = s.nombreCompleto + (s.registrado ? " ✓" : "");
             studentSelect.appendChild(opt);
         });
 
@@ -285,10 +300,9 @@
     }
 
     function selectStudent() {
-        const selectedSheet = document.getElementById('groupSelect').value;
-        const studentSelectValue = document.getElementById('studentSelect').value;
+        const idx = document.getElementById('studentSelect').value;
         
-        if (studentSelectValue === "") {
+        if (idx === "") {
             document.getElementById('studentCard').style.display = "none";
             document.getElementById('phoneGroup').style.display = "none";
             document.getElementById('statusMsg').innerText = "";
@@ -296,17 +310,12 @@
             return;
         }
 
-        const filtered = allStudents.filter(s => s.sheetName === selectedSheet);
-        selectedStudent = filtered[studentSelectValue];
+        selectedStudent = filteredStudents[idx];
 
         if (selectedStudent) {
-            document.getElementById('infoNombre').innerText = selectedStudent.nombre;
-            let displayTurno = selectedStudent.sheetName.toUpperCase().includes("TM") ? "Turno Matutino" : "Turno Vespertino";
-            let displayGrupo = selectedStudent.sheetName.replace(/TM|TV/gi, "").trim();
-            document.getElementById('infoGrado').innerText = `Grupo ${displayGrupo} (${displayTurno})`;
-            
+            document.getElementById('infoNombre').innerText = selectedStudent.nombreCompleto;
+            document.getElementById('infoGrado').innerText = `${selectedStudent.grado}° ${selectedStudent.seccion}`;
             document.getElementById('phoneInput').value = "";
-            
             document.getElementById('studentCard').style.display = "block";
             document.getElementById('phoneGroup').style.display = "block";
             document.getElementById('statusMsg').innerText = "";
@@ -316,43 +325,46 @@
     function savePhone() {
         if (!selectedStudent) return;
 
-        const phone = document.getElementById('phoneInput').value.trim();
+        const phone = document.getElementById('phoneInput').value.replace(/\D/g, "").trim();
         const statusMsg = document.getElementById('statusMsg');
+        const saveBtn = document.getElementById('saveBtn');
 
-        if (phone.length !== 10 || isNaN(phone)) {
+        if (phone.length !== 10) {
             statusMsg.innerText = "⚠️ Ingresa un número de WhatsApp válido a 10 dígitos.";
             statusMsg.style.color = "#f59e0b";
             return;
         }
 
+        saveBtn.disabled = true;
         statusMsg.innerText = "⏳ Guardando...";
         statusMsg.style.color = "#38bdf8";
 
         fetch(SCRIPT_URL, {
             method: "POST",
             body: JSON.stringify({
-                sheetName: selectedStudent.sheetName,
-                rowId: selectedStudent.rowId,
+                accion: "registrar_telefono",
+                id: selectedStudent.id,
                 telefono: phone
             })
         })
         .then(res => res.json())
         .then(data => {
-            if (data.status === "success") {
+            if (data.resultado === "OK") {
                 document.getElementById('mainFormContainer').style.display = "none";
                 document.getElementById('statusMsg').style.display = "none";
                 document.getElementById('successBox').style.display = "block";
             } else {
+                saveBtn.disabled = false;
                 statusMsg.innerText = "❌ Hubo un problema al guardar.";
                 statusMsg.style.color = "#ef4444";
             }
         })
         .catch(err => {
+            saveBtn.disabled = false;
             statusMsg.innerText = "❌ Error de conexión al guardar.";
             statusMsg.style.color = "#ef4444";
         });
     }
 </script>
-
 </body>
 </html>
