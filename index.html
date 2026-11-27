@@ -138,39 +138,49 @@
 
     <!-- Formulario Principal -->
     <div id="mainFormContainer">
-        <!-- 1. Seleccionar Grado -->
+        <!-- 1. Seleccionar Turno -->
         <div class="form-group">
-            <label>1. Selecciona el Grado:</label>
-            <select id="gradeSelect" onchange="onGradeChange()" disabled>
+            <label>1. Selecciona el Turno:</label>
+            <select id="turnSelect" onchange="onTurnChange()">
+                <option value="">-- Selecciona el Turno --</option>
+                <option value="MATUTINO">Turno Matutino</option>
+                <option value="VESPERTINO">Turno Vespertino</option>
+            </select>
+        </div>
+
+        <!-- 2. Seleccionar Grado -->
+        <div class="form-group" id="gradeDiv" style="display: none;">
+            <label>2. Selecciona el Grado:</label>
+            <select id="gradeSelect" onchange="onGradeChange()">
                 <option value="">-- Selecciona el Grado --</option>
             </select>
         </div>
 
-        <!-- 2. Seleccionar Grupo (Sección) -->
+        <!-- 3. Seleccionar Grupo (Sección) -->
         <div class="form-group" id="groupDiv" style="display: none;">
-            <label>2. Selecciona el Grupo:</label>
+            <label>3. Selecciona el Grupo:</label>
             <select id="groupSelect" onchange="onGroupChange()">
                 <option value="">-- Selecciona el Grupo --</option>
             </select>
         </div>
 
-        <!-- 3. Seleccionar Alumno -->
+        <!-- 4. Seleccionar Alumno -->
         <div class="form-group" id="studentDiv" style="display: none;">
-            <label>3. Selecciona el Nombre del Alumno:</label>
+            <label>4. Selecciona el Nombre del Alumno:</label>
             <select id="studentSelect" onchange="selectStudent()">
                 <option value="">-- Selecciona un alumno --</option>
             </select>
         </div>
 
-        <!-- 4. Ficha de Datos del Alumno -->
+        <!-- 5. Ficha de Datos del Alumno -->
         <div class="card-info" id="studentCard">
             <p><strong>Alumno:</strong> <span id="infoNombre">-</span></p>
             <p><strong>Grado y Grupo:</strong> <span id="infoGrado">-</span></p>
         </div>
 
-        <!-- 5. Registro de Teléfono -->
+        <!-- 6. Registro de Teléfono -->
         <div class="form-group" id="phoneGroup" style="display: none;">
-            <label>4. Número de WhatsApp del Tutor (10 dígitos):</label>
+            <label>5. Número de WhatsApp del Tutor (10 dígitos):</label>
             <input type="tel" id="phoneInput" placeholder="Ej: 5512345678" maxlength="10" autocomplete="off" data-lpignore="true">
             
             <div class="notice-box">
@@ -192,7 +202,6 @@
 </div>
 
 <script>
-    // Cambia esta línea por la URL /exec de tu Google Apps Script
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyLsVeHxjvqdzcGrVOgINRTy0q9fm4yo6Wq85xnHbNC-UiUPuFp5_ONWf6dsVlZItP3/exec";
 
     let allStudents = [];
@@ -210,21 +219,11 @@
             .then(data => {
                 allStudents = Array.isArray(data) ? data : [];
                 dataLoaded = true;
-
-                const grades = [...new Set(allStudents.map(s => s.grado).filter(Boolean))]
-                    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-
-                const gradeSelect = document.getElementById('gradeSelect');
-                gradeSelect.innerHTML = '<option value="">-- Selecciona el Grado --</option>';
-                grades.forEach(g => {
-                    const opt = document.createElement('option');
-                    opt.value = g;
-                    opt.innerText = g + "° Grado";
-                    gradeSelect.appendChild(opt);
-                });
-
-                gradeSelect.disabled = false;
                 statusMsg.innerText = "";
+
+                if (document.getElementById('turnSelect').value) {
+                    onTurnChange();
+                }
             })
             .catch(err => {
                 statusMsg.innerText = "❌ Error de conexión al cargar la lista de alumnos. Intente recargar la página.";
@@ -232,9 +231,58 @@
             });
     };
 
-    function onGradeChange() {
-        if (!dataLoaded) return;
+    function onTurnChange() {
+        const turn = document.getElementById('turnSelect').value;
+        const gradeDiv = document.getElementById('gradeDiv');
+        const gradeSelect = document.getElementById('gradeSelect');
+        const statusMsg = document.getElementById('statusMsg');
 
+        document.getElementById('groupDiv').style.display = "none";
+        document.getElementById('studentDiv').style.display = "none";
+        document.getElementById('studentCard').style.display = "none";
+        document.getElementById('phoneGroup').style.display = "none";
+        statusMsg.innerText = "";
+        selectedStudent = null;
+
+        if (!turn) {
+            gradeDiv.style.display = "none";
+            return;
+        }
+
+        if (!dataLoaded) {
+            statusMsg.innerText = "⏳ Aún cargando alumnos desde Google Sheets...";
+            statusMsg.style.color = "#38bdf8";
+            return;
+        }
+
+        const grades = [...new Set(
+            allStudents
+                .filter(s => String(s.turno || "").toUpperCase() === turn)
+                .map(s => String(s.grado || "").trim())
+                .filter(Boolean)
+        )].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+        gradeSelect.innerHTML = '<option value="">-- Selecciona el Grado --</option>';
+
+        if (grades.length === 0) {
+            statusMsg.innerText = "⚠️ No hay alumnos registrados en el turno " + turn + " (revisa la columna H TURNO en BaseDatos).";
+            statusMsg.style.color = "#f59e0b";
+            gradeDiv.style.display = "none";
+            return;
+        }
+
+        grades.forEach(g => {
+            const opt = document.createElement('option');
+            opt.value = g;
+            opt.innerText = g + "° Grado";
+            gradeSelect.appendChild(opt);
+        });
+
+        gradeDiv.style.display = "block";
+    }
+
+    function onGradeChange() {
+        const turn = document.getElementById('turnSelect').value;
         const grade = document.getElementById('gradeSelect').value;
         const groupDiv = document.getElementById('groupDiv');
         const groupSelect = document.getElementById('groupSelect');
@@ -252,8 +300,8 @@
 
         const groups = [...new Set(
             allStudents
-                .filter(s => s.grado === grade)
-                .map(s => s.seccion)
+                .filter(s => String(s.turno || "").toUpperCase() === turn && String(s.grado || "").trim() === grade)
+                .map(s => String(s.seccion || "").trim().toUpperCase())
                 .filter(Boolean)
         )].sort();
 
@@ -269,6 +317,7 @@
     }
 
     function onGroupChange() {
+        const turn = document.getElementById('turnSelect').value;
         const grade = document.getElementById('gradeSelect').value;
         const group = document.getElementById('groupSelect').value;
         const studentDiv = document.getElementById('studentDiv');
@@ -285,7 +334,11 @@
         }
 
         filteredStudents = allStudents
-            .filter(s => s.grado === grade && s.seccion === group)
+            .filter(s =>
+                String(s.turno || "").toUpperCase() === turn &&
+                String(s.grado || "").trim() === grade &&
+                String(s.seccion || "").trim().toUpperCase() === group
+            )
             .sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto));
 
         studentSelect.innerHTML = '<option value="">-- Selecciona el Nombre del Alumno --</option>';
@@ -314,7 +367,8 @@
 
         if (selectedStudent) {
             document.getElementById('infoNombre').innerText = selectedStudent.nombreCompleto;
-            document.getElementById('infoGrado').innerText = `${selectedStudent.grado}° ${selectedStudent.seccion}`;
+            const labelTurno = selectedStudent.turno === "MATUTINO" ? "Turno Matutino" : "Turno Vespertino";
+            document.getElementById('infoGrado').innerText = `${selectedStudent.grado}° ${selectedStudent.seccion} (${labelTurno})`;
             document.getElementById('phoneInput').value = "";
             document.getElementById('studentCard').style.display = "block";
             document.getElementById('phoneGroup').style.display = "block";
