@@ -285,7 +285,17 @@
         fetch(SCRIPT_URL + "?accion=listar_alumnos")
             .then(res => res.json())
             .then(data => {
-                allStudents = Array.isArray(data) ? data : [];
+                const listaCruda = Array.isArray(data)
+                    ? data
+                    : (Array.isArray(data.alumnos) ? data.alumnos : (Array.isArray(data.datos) ? data.datos : []));
+
+                allStudents = listaCruda.map(s => ({
+                    ...s,
+                    nombreCompleto: String(s.nombreCompleto || s.nombre || "").trim(),
+                    turno: String(s.turno || s.turno_normalizado || "").trim().toUpperCase(),
+                    registrado: Boolean(s.registrado || s.tiene_telefono)
+                }));
+
                 dataLoaded = true;
                 statusMsg.innerText = "";
 
@@ -333,7 +343,7 @@
         gradeSelect.innerHTML = '<option value="">-- Selecciona el Grado --</option>';
 
         if (grades.length === 0) {
-            statusMsg.innerText = "⚠️ No hay alumnos registrados en el turno " + turn + " (revisa la columna H TURNO en BaseDatos).";
+            statusMsg.innerText = "⚠️ No hay alumnos registrados en el turno " + turn + " (revisa la columna G TURNO en BaseDatos).";
             statusMsg.style.color = "#f59e0b";
             gradeDiv.style.display = "none";
             return;
